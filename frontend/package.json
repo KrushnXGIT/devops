@@ -1,0 +1,20 @@
+{
+  "name": "vanilla-todo-frontend",
+  "version": "1.0.0",
+  "description": "A simple Todo List built with HTML, CSS, and vanilla JavaScript",
+  "private": true,
+  "scripts": {
+    "test": "jest",
+    "test:watch": "jest --watch"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0",
+    "jest-environment-jsdom": "^29.7.0"
+  },
+  "jest": {
+    "testEnvironment": "jsdom",
+    "testMatch": [
+      "**/tests/**/*.test.js"
+    ]
+  }
+}

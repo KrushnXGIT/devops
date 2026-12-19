@@ -1,1 +1,8 @@
 **/*.pdf
+**/*.pptx
+/.metadata/
+.TOK
+**/__pycache__/*
+**/*.zip
+**/node_modules/*
+.pytest_cache/

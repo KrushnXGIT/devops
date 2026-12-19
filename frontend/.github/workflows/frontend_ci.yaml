@@ -21,7 +21,9 @@ jobs:
           cache: "npm"
 
       - name: Install dependencies
-        run: npm ci
+        working-directory: frontend
+        run: npm install
 
       - name: Run tests
+        working-directory: frontend
         run: npm test

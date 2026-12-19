@@ -1,0 +1,24 @@
+name: Basic CI Workflow
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run a simple command
+        run: echo "Hello! Running on branch ${{ github.ref_name }}"
+
+      - name: Run a multi-line script
+        run: |
+          echo "Listing repository files:"
+          ls -la

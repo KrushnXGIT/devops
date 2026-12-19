@@ -3,20 +3,47 @@ const {
     toggleTodo,
     deleteTodo,
     clearCompleted,
+    clearAll,
     getFilteredTodos,
     setFilter,
     resetForTesting,
+    validateTodoText,
+    MAX_TODO_LENGTH,
 } = require("../js/app.js");
 
-// Reset module state before each test
+const { loadTodos, saveTodos, clearStorage, isStorageAvailable } = require("../js/storage.js");
+
+// Mock localStorage for storage tests
+const localStorageMock = (() => {
+    let store = {};
+    return {
+        getItem: (key) => (store[key] !== undefined ? store[key] : null),
+        setItem: (key, value) => {
+            store[key] = String(value);
+        },
+        removeItem: (key) => {
+            delete store[key];
+        },
+        clear: () => {
+            store = {};
+        },
+    };
+})();
+
+Object.defineProperty(window, "localStorage", {
+    value: localStorageMock,
+    writable: true,
+});
+
 beforeEach(() => {
     resetForTesting();
+    localStorageMock.clear();
     jest.spyOn(console, "warn").mockImplementation(() => {});
 });
 
 afterEach(() => {
     jest.restoreAllMocks();
-    localStorage.clear();
+    localStorageMock.clear();
 });
 
 describe("Todo business logic", () => {
@@ -45,10 +72,16 @@ describe("Todo business logic", () => {
         addTodo("Two");
         const id = getFilteredTodos()[0].id;
 
-        deleteTodo(id);
+        const result = deleteTodo(id);
+        expect(result).toBe(true);
+
         const remaining = getFilteredTodos();
         expect(remaining.length).toBe(1);
         expect(remaining[0].text).toBe("Two");
+    });
+
+    test("deleteTodo returns false for missing id", () => {
+        expect(deleteTodo(99999)).toBe(false);
     });
 
     test("clearCompleted removes only completed todos", () => {
@@ -56,10 +89,24 @@ describe("Todo business logic", () => {
         addTodo("Done");
         toggleTodo(getFilteredTodos()[1].id);
 
-        clearCompleted();
+        const result = clearCompleted();
+        expect(result).toBe(true);
+
         const remaining = getFilteredTodos();
         expect(remaining.length).toBe(1);
         expect(remaining[0].text).toBe("Active");
+    });
+
+    test("clearCompleted returns false when nothing to clear", () => {
+        addTodo("Active");
+        expect(clearCompleted()).toBe(false);
+    });
+
+    test("clearAll removes every todo", () => {
+        addTodo("A");
+        addTodo("B");
+        clearAll();
+        expect(getFilteredTodos().length).toBe(0);
     });
 
     test("getFilteredTodos respects active filter", () => {
@@ -79,9 +126,136 @@ describe("Todo business logic", () => {
         expect(getFilteredTodos().length).toBe(2);
     });
 
+    test("setFilter ignores invalid filter values", () => {
+        addTodo("A");
+        setFilter("invalid");
+        expect(getFilteredTodos().length).toBe(1);
+    });
+
     test("ignores empty/whitespace input", () => {
         addTodo("");
         addTodo("   ");
         expect(getFilteredTodos().length).toBe(0);
+    });
+
+    test("rejects text longer than MAX_TODO_LENGTH", () => {
+        const longText = "a".repeat(MAX_TODO_LENGTH + 1);
+        addTodo(longText);
+        expect(getFilteredTodos().length).toBe(0);
+    });
+
+    test("accepts text exactly MAX_TODO_LENGTH", () => {
+        const maxText = "a".repeat(MAX_TODO_LENGTH);
+        addTodo(maxText);
+        expect(getFilteredTodos().length).toBe(1);
+    });
+
+    test("validateTodoText returns errors for invalid input", () => {
+        expect(validateTodoText("").valid).toBe(false);
+        expect(validateTodoText("   ").valid).toBe(false);
+        expect(validateTodoText("a".repeat(MAX_TODO_LENGTH + 1)).valid).toBe(false);
+        expect(validateTodoText("valid").valid).toBe(true);
+        expect(validateTodoText(null).valid).toBe(false);
+    });
+
+    test("ids are unique and incrementing", () => {
+        addTodo("First");
+        addTodo("Second");
+        addTodo("Third");
+        const ids = getFilteredTodos().map((t) => t.id);
+        expect(ids[0] + 1).toBe(ids[1]);
+        expect(ids[1] + 1).toBe(ids[2]);
+    });
+});
+
+describe("Storage layer", () => {
+    test("saveTodos and loadTodos round-trip", () => {
+        const todos = [{ id: 1, text: "Test", completed: false, createdAt: 123 }];
+        expect(saveTodos(todos)).toBe(true);
+        const loaded = loadTodos();
+        expect(loaded.length).toBe(1);
+        expect(loaded[0].text).toBe("Test");
+    });
+
+    test("loadTodos returns empty array when storage is empty", () => {
+        expect(loadTodos()).toEqual([]);
+    });
+
+    test("clearStorage removes persisted data", () => {
+        saveTodos([{ id: 1, text: "X", completed: false, createdAt: 1 }]);
+        clearStorage();
+        expect(loadTodos()).toEqual([]);
+    });
+
+    test("isStorageAvailable returns boolean", () => {
+        expect(typeof isStorageAvailable()).toBe("boolean");
+    });
+});
+
+describe("DOM integration", () => {
+    beforeEach(() => {
+        document.body.innerHTML = `
+            <form id="todo-form">
+                <input type="text" id="todo-input" required />
+                <button type="submit" id="add-btn">Add</button>
+            </form>
+            <ul id="todo-list"></ul>
+            <div id="items-left">0 items left</div>
+            <button type="button" id="clear-completed">Clear completed</button>
+            <div class="filters">
+                <button type="button" class="filter-btn" data-filter="all">All</button>
+                <button type="button" class="filter-btn" data-filter="active">Active</button>
+                <button type="button" class="filter-btn" data-filter="completed">Completed</button>
+            </div>
+        `;
+
+        // Re-require to re-initialize module with fresh DOM
+        jest.resetModules();
+        const app = require("../js/app.js");
+        app.init();
+    });
+
+    afterEach(() => {
+        document.body.innerHTML = "";
+    });
+
+    test("adding a todo via the form renders it in the list", () => {
+        const input = document.getElementById("todo-input");
+        const form = document.getElementById("todo-form");
+
+        input.value = "Buy milk";
+        form.dispatchEvent(new Event("submit"));
+
+        const items = document.querySelectorAll(".todo-item");
+        expect(items.length).toBe(1);
+        expect(items[0].textContent).toContain("Buy milk");
+    });
+
+    test("checking a checkbox marks the todo completed", () => {
+        const input = document.getElementById("todo-input");
+        const form = document.getElementById("todo-form");
+
+        input.value = "Task";
+        form.dispatchEvent(new Event("submit"));
+
+        const checkbox = document.querySelector(".todo-checkbox");
+        checkbox.dispatchEvent(new Event("change"));
+
+        const item = document.querySelector(".todo-item");
+        expect(item.classList.contains("completed")).toBe(true);
+    });
+
+    test("clicking delete removes the todo from the DOM", () => {
+        const input = document.getElementById("todo-input");
+        const form = document.getElementById("todo-form");
+
+        input.value = "Task";
+        form.dispatchEvent(new Event("submit"));
+
+        const deleteBtn = document.querySelector(".btn-delete");
+        deleteBtn.dispatchEvent(new Event("click"));
+
+        const items = document.querySelectorAll(".todo-item");
+        expect(items.length).toBe(0);
     });
 });

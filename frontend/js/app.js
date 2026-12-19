@@ -1,4 +1,6 @@
-const { loadTodos, saveTodos } = require("./storage.js");
+const { loadTodos, saveTodos, clearStorage } = require("./storage.js");
+
+const MAX_TODO_LENGTH = 200;
 
 // DOM elements (may be null in jsdom tests without index.html loaded)
 const form = document.getElementById("todo-form");
@@ -25,21 +27,43 @@ function resetForTesting() {
 }
 
 function save() {
-    saveTodos(todos);
+    const ok = saveTodos(todos);
+    if (!ok) {
+        console.warn("Storage write failed; todos may not persist.");
+    }
     render();
 }
 
-function addTodo(text) {
+function validateTodoText(text) {
+    if (typeof text !== "string") return { valid: false, error: "Text must be a string." };
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (!trimmed) return { valid: false, error: "Todo text cannot be empty." };
+    if (trimmed.length > MAX_TODO_LENGTH) {
+        return { valid: false, error: `Todo text must be ${MAX_TODO_LENGTH} characters or fewer.` };
+    }
+    return { valid: true, text: trimmed };
+}
 
-    todos.push({
+function addTodo(text) {
+    const validation = validateTodoText(text);
+    if (!validation.valid) {
+        const event = new CustomEvent("todo:error", {
+            detail: { error: validation.error },
+        });
+        document.dispatchEvent(event);
+        return null;
+    }
+
+    const todo = {
         id: nextId++,
-        text: trimmed,
+        text: validation.text,
         completed: false,
         createdAt: Date.now(),
-    });
+    };
+
+    todos.push(todo);
     save();
+    return todo;
 }
 
 function toggleTodo(id) {
@@ -47,20 +71,40 @@ function toggleTodo(id) {
     if (todo) {
         todo.completed = !todo.completed;
         save();
+        return todo;
     }
+    return null;
 }
 
 function deleteTodo(id) {
-    todos = todos.filter((t) => t.id !== id);
+    const index = todos.findIndex((t) => t.id === id);
+    if (index === -1) return false;
+
+    todos.splice(index, 1);
     save();
+    return true;
 }
 
 function clearCompleted() {
+    const before = todos.length;
     todos = todos.filter((t) => !t.completed);
+    if (todos.length !== before) {
+        save();
+        return true;
+    }
+    return false;
+}
+
+function clearAll() {
+    todos = [];
+    nextId = 1;
     save();
 }
 
 function setFilter(newFilter) {
+    if (!["all", "active", "completed"].includes(newFilter)) {
+        return;
+    }
     filter = newFilter;
     render();
 }
@@ -69,6 +113,12 @@ function getFilteredTodos() {
     if (filter === "active") return todos.filter((t) => !t.completed);
     if (filter === "completed") return todos.filter((t) => t.completed);
     return todos;
+}
+
+function escapeHtml(text) {
+    const div = document.createElement("div");
+    div.textContent = text;
+    return div.innerHTML;
 }
 
 function createTodoElement(todo) {
@@ -80,6 +130,7 @@ function createTodoElement(todo) {
     checkbox.type = "checkbox";
     checkbox.className = "todo-checkbox";
     checkbox.checked = todo.completed;
+    checkbox.setAttribute("aria-label", `Mark "${escapeHtml(todo.text)}" as ${todo.completed ? "active" : "completed"}`);
     checkbox.addEventListener("change", () => toggleTodo(todo.id));
 
     const span = document.createElement("span");
@@ -89,7 +140,8 @@ function createTodoElement(todo) {
     const del = document.createElement("button");
     del.className = "btn-delete";
     del.textContent = "×";
-    del.setAttribute("aria-label", "Delete");
+    del.setAttribute("aria-label", `Delete "${escapeHtml(todo.text)}"`);
+    del.type = "button";
     del.addEventListener("click", () => deleteTodo(todo.id));
 
     li.appendChild(checkbox);
@@ -103,7 +155,7 @@ function render() {
     if (!list || !itemsLeft || !clearBtn) return;
 
     const filtered = getFilteredTodos();
-    list.innerHTML = "";
+    const fragment = document.createDocumentFragment();
 
     if (filtered.length === 0) {
         const empty = document.createElement("li");
@@ -111,20 +163,34 @@ function render() {
         empty.textContent = filter === "all"
             ? "No todos yet. Add one above!"
             : `No ${filter} todos.`;
-        list.appendChild(empty);
+        fragment.appendChild(empty);
     } else {
         filtered.forEach((todo) => {
-            list.appendChild(createTodoElement(todo));
+            fragment.appendChild(createTodoElement(todo));
         });
     }
 
+    list.innerHTML = "";
+    list.appendChild(fragment);
+
     const activeCount = todos.filter((t) => !t.completed).length;
     itemsLeft.textContent = `${activeCount} item${activeCount !== 1 ? "s" : ""} left`;
+    itemsLeft.setAttribute("aria-live", "polite");
     clearBtn.disabled = todos.every((t) => !t.completed);
+
+    // Sync filter button active states
+    filterBtns.forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.filter === filter);
+        btn.setAttribute("aria-pressed", btn.dataset.filter === filter);
+    });
 }
 
-// Only attach event listeners in the browser (when elements exist)
-if (form) {
+function init() {
+    if (!form || !input || !list) {
+        console.warn("Required DOM elements missing; app will not initialize.");
+        return;
+    }
+
     form.addEventListener("submit", (e) => {
         e.preventDefault();
         addTodo(input.value);
@@ -138,8 +204,14 @@ if (form) {
         btn.addEventListener("click", () => setFilter(btn.dataset.filter));
     });
 
-    // Initial render
     render();
+}
+
+// Auto-initialize in the browser
+if (typeof window !== "undefined" && document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+} else if (typeof window !== "undefined") {
+    init();
 }
 
 module.exports = {
@@ -147,7 +219,11 @@ module.exports = {
     toggleTodo,
     deleteTodo,
     clearCompleted,
+    clearAll,
     getFilteredTodos,
     setFilter,
+    init,
     resetForTesting,
+    validateTodoText,
+    MAX_TODO_LENGTH,
 };

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pulse — Task Tracker</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="app">
+    <header class="app__header">
+      <h1>Pulse</h1>
+      <p class="subtitle">Small steps, tracked daily.</p>
+    </header>
+
+    <form id="task-form" class="task-form" autocomplete="off">
+      <input
+        id="task-input"
+        type="text"
+        placeholder="What needs doing?"
+        aria-label="New task"
+        maxlength="120"
+        required
+      />
+      <button type="submit">Add</button>
+    </form>
+
+    <div class="filters" role="tablist" aria-label="Filter tasks">
+      <button class="filter is-active" data-filter="all" role="tab">All</button>
+      <button class="filter" data-filter="active" role="tab">Active</button>
+      <button class="filter" data-filter="done" role="tab">Done</button>
+    </div>
+
+    <ul id="task-list" class="task-list" aria-live="polite"></ul>
+
+    <p id="empty-state" class="empty">Nothing here yet. Add your first task above.</p>
+
+    <footer class="app__footer">
+      <span id="task-count">0 tasks</span>
+      <button id="clear-done" class="link-btn" type="button">Clear done</button>
+    </footer>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>

@@ -67,4 +67,35 @@ class MainTest {
                 """, StandardCharsets.UTF_8);
         assertThrows(IllegalArgumentException.class, () -> Main.loadCases(file));
     }
+
+    @Test
+    void missingCasesFileGivesActionableError(@TempDir Path tmp) {
+        String missing = tmp.resolve("nope.json").toString();
+        var e = assertThrows(IllegalArgumentException.class, () -> Main.run(new String[]{
+                "--cases", missing,
+                "--baseline", "openai:gpt-5.4",
+                "--candidate", "openai:gpt-5.5"}));
+        assertTrue(e.getMessage().contains("cases file not found"), e.getMessage());
+        assertTrue(e.getMessage().contains(missing), e.getMessage());
+        assertTrue(e.getMessage().contains("mounted"), e.getMessage());
+    }
+
+    @Test
+    void selfTestNeedsNoKeysAndProducesSafeReport(@TempDir Path tmp) throws Exception {
+        Path out = tmp.resolve("report.md");
+        Path audit = tmp.resolve("audit.jsonl");
+        Path cache = tmp.resolve("cache");
+
+        Main.run(new String[]{
+                "--self-test",
+                "--out", out.toString(),
+                "--audit", audit.toString(),
+                "--cache", cache.toString()});
+
+        String report = Files.readString(out, StandardCharsets.UTF_8);
+        assertTrue(report.contains("SAFE TO MIGRATE"), report);
+        assertTrue(report.contains("| Passed | 20 / 20 | 20 / 20 |"), report);
+        assertTrue(Files.size(audit) > 0, "audit log should be written");
+        assertTrue(Files.list(cache).findAny().isPresent(), "cache should contain entries");
+    }
 }

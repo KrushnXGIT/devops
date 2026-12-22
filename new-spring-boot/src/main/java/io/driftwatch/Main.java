@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -32,7 +33,16 @@ public final class Main {
             return;
         }
 
+        if (a.containsKey("self-test")) {
+            selfTest(a);
+            return;
+        }
+
         Path casesPath = Path.of(required(a, "cases"));
+        if (!Files.isRegularFile(casesPath)) {
+            throw new IllegalArgumentException("cases file not found: " + casesPath
+                    + " — check the file exists and the directory is mounted (e.g. -v /opt/driftwatch:/work)");
+        }
         Domain.ModelSpec baseline = parseModel(required(a, "baseline"));
         Domain.ModelSpec candidate = parseModel(required(a, "candidate"));
         Domain.ModelSpec judge = a.containsKey("judge") ? parseModel(a.get("judge")) : null;
@@ -110,6 +120,64 @@ public final class Main {
             System.err.printf("verdict=%s paired=%d baselineOnly=%d candidateOnly=%d flaky=%d errored=%d p=%.4f%n",
                     cmp.verdict(), cmp.paired(), cmp.baselineOnly(), cmp.candidateOnly(),
                     cmp.flaky(), cmp.errored(), cmp.pValue());
+        } finally {
+            if (audit != null) audit.close();
+        }
+    }
+
+    /**
+     * Runs the full pipeline against a deterministic in-process provider. Needs no API
+     * keys and no network; proves mount, permissions, cache, audit and report wiring.
+     */
+    static void selfTest(Map<String, String> a) throws Exception {
+        List<Domain.Case> cases = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            cases.add(new Domain.Case("self-" + i, "Reply with exactly: ok", "ok",
+                    new Domain.GraderSpec("exact", Map.of())));
+        }
+
+        MockProvider mock = new MockProvider("ok");
+        Runner.GraderFactory graders = spec -> Graders.create(spec, null, null);
+        Runner.ModelCaller caller = new Runner.ModelCaller() {
+            @Override
+            public Domain.Completion call(Domain.ModelSpec model, String system, String user,
+                                          Domain.CallConfig cfg) {
+                return mock.complete(model, system, user, cfg);
+            }
+        };
+
+        BudgetGuard budget = a.containsKey("budget-usd")
+                ? new BudgetGuard(Math.round(doubleArg(a, "budget-usd", 0) * 1_000_000.0))
+                : BudgetGuard.unlimited();
+        IdempotencyStore cache = a.containsKey("cache")
+                ? new IdempotencyStore(Path.of(a.get("cache")))
+                : IdempotencyStore.disabled();
+        AuditLog audit = a.containsKey("audit") ? new AuditLog(Path.of(a.get("audit"))) : null;
+
+        try {
+            Runner runner = new Runner(caller, graders, cache, audit, budget, Resilience.defaults(),
+                    new Runner.Config(3, 7L, 256, null, "self-test"));
+            Domain.ModelSpec base = new Domain.ModelSpec("mock", "self-base", null);
+            Domain.ModelSpec cand = new Domain.ModelSpec("mock", "self-cand", null);
+            Evaluator.Config evalCfg = Evaluator.Config.defaults();
+
+            Runner.Result result = runner.run(cases, base, cand, evalCfg);
+            String markdown = Report.markdown("self-test", base.key(), cand.key(), cases, result, evalCfg, null);
+
+            if (a.containsKey("out")) {
+                Path out = Path.of(a.get("out"));
+                if (out.toAbsolutePath().getParent() != null) {
+                    Files.createDirectories(out.toAbsolutePath().getParent());
+                }
+                Files.writeString(out, markdown, StandardCharsets.UTF_8);
+            } else {
+                System.out.print(markdown);
+            }
+
+            if (result.comparison().verdict() != Evaluator.Verdict.SAFE) {
+                throw new IllegalStateException("self-test expected SAFE, got " + result.comparison().verdict());
+            }
+            System.err.println("self-test passed: 20 cases x 3 runs x 2 models, report/audit/cache wiring OK (no API keys used)");
         } finally {
             if (audit != null) audit.close();
         }
@@ -236,6 +304,8 @@ public final class Main {
                              --candidate <provider:model[@snapshot]> [options]
 
                 Options:
+                  --self-test                run the whole pipeline against a built-in mock
+                                             provider; needs no API keys or network
                   --judge <provider:model>   judge model for "judge" graders (default: none)
                   --runs <n>                 runs per case per model (default: 3)
                   --out <file.md>            write the Markdown report here (default: stdout)

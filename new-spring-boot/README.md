@@ -58,6 +58,18 @@ Models are `provider:model[@snapshot]`. Providers: `openai`, `anthropic`
 
 Run `java -jar target/driftwatch-0.1.0.jar --help` for all flags.
 
+### Verify an install (no API keys, no network)
+
+```bash
+docker run --rm -v /opt/driftwatch:/work \
+  ghcr.io/krushnxgit/driftwatch:latest \
+  --self-test --out /work/report.md --audit /work/audit.jsonl --cache /work/cache
+```
+
+`--self-test` runs 20 cases × 3 runs × 2 models against a built-in deterministic mock
+provider. It exercises the report, audit log, cache and file permissions, and fails if the
+verdict is not `SAFE`. Use it to prove a deployment works before adding credentials.
+
 ## Docker
 
 ```bash
@@ -78,7 +90,7 @@ layer. Container args are passed straight to the CLI.
 
 `.github/workflows/driftwatch-ghcr.yml`:
 
-- **Pull requests**: runs the 44 tests, then builds the image (does not push).
+- **Pull requests**: runs the 46 tests, then builds the image (does not push).
 - **Push to `main`**, tag **`driftwatch-v*`**, or manual dispatch: tests, builds and pushes
   to `ghcr.io/<owner>/driftwatch` with `latest` (default branch), branch, tag and `sha-*`
   tags.
@@ -128,7 +140,7 @@ usable independently.
 ## Build & test
 
 ```bash
-./mvnw test        # 44 tests, no network required
+./mvnw test        # 46 tests, no network required
 ./mvnw package     # produces a runnable shaded jar
 ```
 

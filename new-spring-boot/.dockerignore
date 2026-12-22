@@ -1,0 +1,10 @@
+target/
+.git/
+.github/
+.mvn/
+mvnw
+mvnw.cmd
+*.md
+*.jsonl
+examples/
+.driftwatch/

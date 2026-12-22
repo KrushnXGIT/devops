@@ -8,3 +8,5 @@
 .pytest_cache/
 *.exe
 *.pem
+**/*.class
+new-spring-boot/target/
